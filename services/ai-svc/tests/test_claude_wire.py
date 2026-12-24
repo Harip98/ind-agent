@@ -3,8 +3,8 @@ import unittest
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from copilot.claude_wire import ClaudeProtocolError, decode_response, input_total, messages_payload
 from copilot.claude_code import PROPOSAL_SCHEMA, CodeOutputError, parse_proposals, propose
+from copilot.claude_wire import ClaudeProtocolError, decode_response, input_total, messages_payload
 
 
 class TestWire(unittest.TestCase):

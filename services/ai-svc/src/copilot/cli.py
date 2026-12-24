@@ -433,13 +433,20 @@ def eval_compare(
     split: str = typer.Option("test", help="dev | test | holdout"),
     modes: str = typer.Option("template,llm,agent", help="Comma-separated modes (or mode-tag), in column order."),
     reports_dir: Path | None = typer.Option(None, help="Where e2e-<split>-<mode>.jsonl live (default eval/reports)."),
+    matched: bool = typer.Option(False, help="Require identical case IDs and evidence/code fingerprints."),
 ) -> None:
     """Print one comparison table over saved end-to-end results (no new runs)."""
-    from copilot.eval.e2e import load_rows, render_comparison, summarize
+    from copilot.eval.e2e import EvalStateError, load_rows, render_comparison, require_matched, summarize
 
     base = reports_dir or REPO_ROOT / "eval" / "reports"
     summaries = {}
-    for mode in [m.strip() for m in modes.split(",") if m.strip()]:
+    selected = [m.strip() for m in modes.split(",") if m.strip()]
+    if matched:
+        try:
+            require_matched([base / f"e2e-{split}-{mode}.jsonl" for mode in selected])
+        except EvalStateError as exc:
+            raise typer.BadParameter(str(exc)) from exc
+    for mode in selected:
         rows = load_rows(base / f"e2e-{split}-{mode}.jsonl")
         if not rows:
             typer.echo(f"{mode}: no results in {base}")

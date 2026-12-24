@@ -53,3 +53,19 @@ class TestAnthropic(unittest.TestCase):
             "name": "list_assets", "description": "list", "parameters": {"type": "object"}}}])
         self.assertEqual(turn.message["tool_calls"][0]["id"], "test")
         self.assertEqual(turn.message["claude_content"][0]["id"], "test")
+
+
+def test_hosted_provider_requires_explicit_opt_in(monkeypatch):
+    from copilot import api
+    from copilot.config import Settings
+
+    def select(enabled):
+        return Settings(_env_file=None, llm_provider="anthropic", llm_model="claude-test",
+                        anthropic_api_key="fake", allow_hosted_llm=enabled)
+
+    monkeypatch.setattr(api, "get_settings", lambda: select(False))
+    deps = api.default_deps()
+    assert deps.llm is None and deps.tool_llm is None
+    monkeypatch.setattr(api, "get_settings", lambda: select(True))
+    deps = api.default_deps()
+    assert isinstance(deps.llm, AnthropicLLM) and deps.tool_llm is deps.llm

@@ -50,6 +50,7 @@ class AnthropicLLM:
                        "max_tokens": 2048, "tools": tools}
             if force:
                 request["tool_choice"] = {"type": "tool", "name": force}
+                request["thinking"] = {"type": "disabled"}
             with httpx.Client(timeout=self._timeout, transport=self._transport) as client:
                 response = client.post(ENDPOINT, json=request, headers={
                     "x-api-key": self._key, "anthropic-version": "2023-06-01"})

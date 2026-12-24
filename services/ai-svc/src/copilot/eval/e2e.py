@@ -43,6 +43,29 @@ def load_rows(out_path: Path) -> list[dict]:
     return rows
 
 
+def require_matched(paths: list[Path]) -> None:
+    """Reject provider comparisons with different cases, evidence, code or retrieval settings."""
+    expected_ids = None
+    expected_fingerprint = None
+    keys = ("dataset", "code", "corpus", "signatures", "strategy")
+    for path in paths:
+        rows = load_rows(path)
+        ids = frozenset(row["id"] for row in rows)
+        if not ids or len(ids) != len(rows):
+            raise EvalStateError(f"{path.name}: empty or duplicate case IDs")
+        meta_path = path.with_suffix(".meta.json")
+        if not meta_path.exists():
+            raise EvalStateError(f"{path.name}: missing evaluation fingerprint")
+        meta = json.loads(meta_path.read_text(encoding="utf-8"))
+        fingerprint = tuple(meta.get(k) for k in keys)
+        if any(v is None for v in fingerprint):
+            raise EvalStateError(f"{path.name}: incomplete evaluation fingerprint")
+        if expected_ids is None:
+            expected_ids, expected_fingerprint = ids, fingerprint
+        if ids != expected_ids or fingerprint != expected_fingerprint:
+            raise EvalStateError(f"{path.name}: cases, code, data, corpus, signatures or retrieval do not match")
+
+
 def run_cases(cases: list[EvalCase], deps: PipelineDeps, mode: str, out_path: Path, limit: int | None = None,
               principal_for: Callable[[EvalCase], Principal] = _anonymous, fingerprint: dict | None = None,
               retry_errors: bool = False) -> list[dict]:

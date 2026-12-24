@@ -51,11 +51,11 @@ COPILOT_LLM_PROVIDER=ollama uv run copilot eval --split dev --mode llm --tag qwe
 COPILOT_LLM_PROVIDER=ollama uv run copilot eval --split dev --mode agent --tag qwen-study
 COPILOT_LLM_PROVIDER=claude_code COPILOT_LLM_MODEL=sonnet COPILOT_ALLOW_HOSTED_LLM=true uv run copilot eval --split dev --mode llm --tag claude-code-study
 COPILOT_LLM_PROVIDER=claude_code COPILOT_LLM_MODEL=sonnet COPILOT_ALLOW_HOSTED_LLM=true uv run copilot eval --split dev --mode agent --tag claude-code-study
-uv run copilot eval-compare --split dev --modes template-provider-study,llm-qwen-study,agent-qwen-study,llm-claude-code-study,agent-claude-code-study
+uv run copilot eval-compare --matched --split dev --modes template-provider-study,llm-qwen-study,agent-qwen-study,llm-claude-code-study,agent-claude-code-study
 ```
 Choose native API instead using the Anthropic configuration above and a distinct
 tag. For affordable smoke trials include `--limit 5` on each arm; resume later
-with identical settings. Do not interpret partial results as full benchmark
+with identical settings. Matched mode rejects different case IDs or dataset, code, corpus, signatures or retrieval settings. Do not interpret partial results as full benchmark
 results. Historical reports are untouched. Hosted reports count token usage and
 wall-clock latency without mislabeling them as local GPU energy or free calls.
 
