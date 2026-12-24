@@ -8,7 +8,7 @@
 
 **An AI assistant that looks into equipment alarms and writes an incident report. Every claim in the report links to the sensor reading or maintenance procedure it came from.**
 
-The whole system runs on one laptop, using a small open model on a 4 GB GPU, and no data leaves the machine. It only makes recommendations and never controls equipment. All plant data in this repository is synthetic or self-authored.
+By default, the whole system runs on one laptop, using a small open model on a 4 GB GPU, and no data leaves the machine. Opt-in Claude providers are available for controlled evaluation; see [provider setup](docs/providers.md). It only makes recommendations and never controls equipment. All plant data in this repository is synthetic or self-authored.
 
 ## Why it matters
 

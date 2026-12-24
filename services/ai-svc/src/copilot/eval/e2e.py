@@ -178,7 +178,7 @@ def _fmt(v: dict | None) -> str:
     return f"{v['k']}/{v['n']} ({v['rate']:.2f}; {v['lo']:.2f}–{v['hi']:.2f})"
 
 
-def render_e2e_report(summary: dict, rows: list[dict], title: str, notes: list[str], mode: str = "template") -> str:
+def render_e2e_report(summary: dict, rows: list[dict], title: str, notes: list[str], mode: str = "template", *, provider: str = "ollama") -> str:
     a = summary["all"]
     lines = [
         f"# {title}", "",
@@ -225,7 +225,10 @@ def render_e2e_report(summary: dict, rows: list[dict], title: str, notes: list[s
         if v["p50"] is not None:
             lines.append(f"| step: {step} | {v['p50']} | {v['p95']} |")
     cost = summary["cost"]
-    if cost["llm_seconds_mean"]:
+    if cost["llm_seconds_mean"] and provider != "ollama":
+        lines += ["", f"**Hosted LLM usage:** {cost['tokens_mean']} tokens, "
+                  f"{cost['llm_seconds_mean']} s per investigation; API charges depend on model and cache usage."]
+    elif cost["llm_seconds_mean"]:
         lines += ["", f"**Cost per LLM request (local):** {cost['tokens_mean']} tokens, {cost['llm_seconds_mean']} s of "
                   f"LLM compute ≈ {cost['wh_per_llm_request']} Wh at an assumed {ASSUMED_WATTS} W draw; no API bill."]
     else:

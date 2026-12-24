@@ -13,7 +13,7 @@ from zoneinfo import ZoneInfo
 
 from copilot.auth import Principal
 from copilot.datasvc import AlarmInfo, NotFound
-from copilot.ollama import OllamaError
+from copilot.ollama import OllamaError, OllamaOutputError
 from copilot.pipeline import (
     _ALARM_ID,
     MAX_DOCS,
@@ -355,12 +355,19 @@ def run_agent(req: InvestigateRequest, principal: Principal, deps: PipelineDeps,
         stats["turns"] += 1
         try:
             turn = deps.tool_llm.chat(messages, TOOLS)
+        except OllamaOutputError as exc:
+            # A malformed/truncated proposal is a model failure, not an unavailable service.
+            stats["prompt_tokens"] += exc.usage.get("prompt_tokens", 0)
+            stats["completion_tokens"] += exc.usage.get("completion_tokens", 0)
+            stats["seconds"] = round(stats["seconds"] + exc.usage.get("seconds", 0), 2)
+            messages.append({"role": "user", "content": "Your previous output was incomplete. Use an available tool."})
+            continue
         except OllamaError as exc:
             raise LLMUnavailable(str(exc)) from exc
         stats["prompt_tokens"] += turn.prompt_tokens
         stats["completion_tokens"] += turn.completion_tokens
         stats["seconds"] = round(stats["seconds"] + turn.seconds, 2)
-        messages.append({k: v for k, v in turn.message.items() if k in ("role", "content", "tool_calls")})
+        messages.append({k: v for k, v in turn.message.items() if k in ("role", "content", "tool_calls", "claude_content")})
         calls = _calls(turn.message)
         if not calls:
             messages.append({"role": "user", "content": "Use a tool. Finish with submit_report, report_no_alarm "
