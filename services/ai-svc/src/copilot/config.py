@@ -3,8 +3,10 @@
 import os
 from functools import lru_cache
 from pathlib import Path
+from typing import Literal
 
 from psycopg.conninfo import make_conninfo
+from pydantic import SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -43,6 +45,9 @@ class Settings(BaseSettings):
     embed_timeout_s: float = 15.0  # one query embedding; enough for a cold model load on the 4 GB GPU
     embed_model: str = "nomic-embed-text"
     reranker_model: str = "BAAI/bge-reranker-base"
+    llm_provider: Literal["ollama", "anthropic", "claude_code"] = "ollama"
+    anthropic_api_key: SecretStr = SecretStr("")
+    allow_hosted_llm: bool = False  # explicit opt-in for sending evidence to a hosted model
     llm_model: str = "qwen2.5:3b-instruct"  # fits the 4 GB GPU; the 7B spills into RAM
     llm_timeout_s: float = 240.0
     llm_num_ctx: int = 4096

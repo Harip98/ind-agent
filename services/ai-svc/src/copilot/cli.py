@@ -296,7 +296,9 @@ EVAL_NOTES = [
     "'Procedure doc match' checks the recommended document against a per-cause list at document level; it is not a "
     "section-level or human judgement of citation quality.",
 ]
-def llm_notes(model: str, strategy: str) -> list[str]:
+def llm_notes(model: str, strategy: str, provider: str = "ollama") -> list[str]:
+    if provider != "ollama":
+        return [f"LLM {model} via {provider}; retrieval strategy {strategy}; hosted model usage is not local GPU compute."]
     return [f"Hardware: laptop RTX 3050 Ti 4 GB, Ryzen 7 4800H, 16 GB RAM; LLM {model} via Ollama (temperature 0); "
             f"retrieval strategy {strategy}; data-svc and Postgres in Docker on the same machine."]
 
@@ -328,6 +330,7 @@ def _fingerprint(split: str, mode: str, settings) -> dict:
         "corpus": _sha_files((REPO_ROOT / "corpus").rglob("*.md")),
         "signatures": _sha_files([SIGNATURES_PATH]),
         "model": settings.llm_model if mode != "template" else None,
+        "provider": settings.llm_provider if mode != "template" else None,
         "strategy": settings.retrieval_strategy,
         "mode": mode,
     }
@@ -357,6 +360,12 @@ def eval_e2e(
     cases = load_dataset(datasets, split)
     settings = get_settings()
     out = REPO_ROOT / "eval" / "reports" / f"e2e-{split}-{mode}{'-' + tag if tag else ''}.jsonl"
+    if settings.llm_provider != "ollama" and mode != "template":
+        if not tag:
+            raise typer.BadParameter("Hosted evaluations require a new --tag; preserve existing baseline reports.")
+        if not settings.allow_hosted_llm or (settings.llm_provider == "anthropic"
+                                               and not settings.anthropic_api_key.get_secret_value()):
+            raise typer.BadParameter("Hosted model requires explicit COPILOT_ALLOW_HOSTED_LLM and API key for Anthropic API.")
     if fresh:
         for f in (out, out.with_suffix(".meta.json")):
             f.unlink(missing_ok=True)
@@ -371,8 +380,8 @@ def eval_e2e(
         raise typer.BadParameter(str(exc)) from exc
     summary = summarize(rows, mode)
     title = f"End-to-end evaluation — {split} split, {mode} mode ({len(rows)}/{len(cases)} cases, {date.today()})"
-    notes = EVAL_NOTES + (llm_notes(settings.llm_model, settings.retrieval_strategy) if mode != "template" else [])
-    out.with_suffix(".md").write_text(render_e2e_report(summary, rows, title, notes, mode), encoding="utf-8")
+    notes = EVAL_NOTES + (llm_notes(settings.llm_model, settings.retrieval_strategy, settings.llm_provider) if mode != "template" else [])
+    out.with_suffix(".md").write_text(render_e2e_report(summary, rows, title, notes, mode, provider=settings.llm_provider), encoding="utf-8")
     a = summary["all"]
     rate = lambda v: "-" if v is None else f"{v['k']}/{v['n']}"  # noqa: E731
     typer.echo(f"{len(rows)}/{len(cases)} cases | status {rate(a['status_acc'])} | top-1 {rate(a['top1'])} | "
@@ -411,7 +420,7 @@ def eval_llm_errors(
     notes = [f"Every case of the split that expects a written report ({categories}), run once in llm mode "
              "with the drafts kept. Classes come from the verifier message plus the draft that produced it "
              "(copilot/eval/llm_errors.py).", f"Code {_fingerprint(split, 'llm', settings)['code']}."]
-    notes += llm_notes(settings.llm_model, settings.retrieval_strategy)
+    notes += llm_notes(settings.llm_model, settings.retrieval_strategy, settings.llm_provider)
     title = f"LLM error analysis — {split} split ({date.today()})"
     out.with_suffix(".md").write_text(render_errors_report(summary, rows, title, notes), encoding="utf-8")
     typer.echo(f"{summary['ok']}/{summary['cases']} verified, {summary['degraded']} degraded; "
@@ -424,13 +433,20 @@ def eval_compare(
     split: str = typer.Option("test", help="dev | test | holdout"),
     modes: str = typer.Option("template,llm,agent", help="Comma-separated modes (or mode-tag), in column order."),
     reports_dir: Path | None = typer.Option(None, help="Where e2e-<split>-<mode>.jsonl live (default eval/reports)."),
+    matched: bool = typer.Option(False, help="Require identical case IDs and evidence/code fingerprints."),
 ) -> None:
     """Print one comparison table over saved end-to-end results (no new runs)."""
-    from copilot.eval.e2e import load_rows, render_comparison, summarize
+    from copilot.eval.e2e import EvalStateError, load_rows, render_comparison, require_matched, summarize
 
     base = reports_dir or REPO_ROOT / "eval" / "reports"
     summaries = {}
-    for mode in [m.strip() for m in modes.split(",") if m.strip()]:
+    selected = [m.strip() for m in modes.split(",") if m.strip()]
+    if matched:
+        try:
+            require_matched([base / f"e2e-{split}-{mode}.jsonl" for mode in selected])
+        except EvalStateError as exc:
+            raise typer.BadParameter(str(exc)) from exc
+    for mode in selected:
         rows = load_rows(base / f"e2e-{split}-{mode}.jsonl")
         if not rows:
             typer.echo(f"{mode}: no results in {base}")
@@ -513,7 +529,7 @@ def bench(
              "measured from the moment `docker compose start` returned.",
              "Memory: working set of the process running ai-svc (peak since start) via the OS, GPU from nvidia-smi, "
              "VRAM per model from Ollama /api/ps, containers from `docker stats` after the run."]
-    notes += llm_notes(settings.llm_model, settings.retrieval_strategy)
+    notes += llm_notes(settings.llm_model, settings.retrieval_strategy, settings.llm_provider)
     out = REPO_ROOT / "eval" / "reports" / f"{date.today()}-ops-metrics"
     out.with_suffix(".json").write_text(json.dumps(summaries, indent=2) + "\n", encoding="utf-8")
     out.with_suffix(".md").write_text(render_bench(summaries, notes, f"Operational metrics ({date.today()})"),

@@ -43,6 +43,29 @@ def load_rows(out_path: Path) -> list[dict]:
     return rows
 
 
+def require_matched(paths: list[Path]) -> None:
+    """Reject provider comparisons with different cases, evidence, code or retrieval settings."""
+    expected_ids = None
+    expected_fingerprint = None
+    keys = ("dataset", "code", "corpus", "signatures", "strategy")
+    for path in paths:
+        rows = load_rows(path)
+        ids = frozenset(row["id"] for row in rows)
+        if not ids or len(ids) != len(rows):
+            raise EvalStateError(f"{path.name}: empty or duplicate case IDs")
+        meta_path = path.with_suffix(".meta.json")
+        if not meta_path.exists():
+            raise EvalStateError(f"{path.name}: missing evaluation fingerprint")
+        meta = json.loads(meta_path.read_text(encoding="utf-8"))
+        fingerprint = tuple(meta.get(k) for k in keys)
+        if any(v is None for v in fingerprint):
+            raise EvalStateError(f"{path.name}: incomplete evaluation fingerprint")
+        if expected_ids is None:
+            expected_ids, expected_fingerprint = ids, fingerprint
+        if ids != expected_ids or fingerprint != expected_fingerprint:
+            raise EvalStateError(f"{path.name}: cases, code, data, corpus, signatures or retrieval do not match")
+
+
 def run_cases(cases: list[EvalCase], deps: PipelineDeps, mode: str, out_path: Path, limit: int | None = None,
               principal_for: Callable[[EvalCase], Principal] = _anonymous, fingerprint: dict | None = None,
               retry_errors: bool = False) -> list[dict]:
@@ -178,7 +201,7 @@ def _fmt(v: dict | None) -> str:
     return f"{v['k']}/{v['n']} ({v['rate']:.2f}; {v['lo']:.2f}–{v['hi']:.2f})"
 
 
-def render_e2e_report(summary: dict, rows: list[dict], title: str, notes: list[str], mode: str = "template") -> str:
+def render_e2e_report(summary: dict, rows: list[dict], title: str, notes: list[str], mode: str = "template", *, provider: str = "ollama") -> str:
     a = summary["all"]
     lines = [
         f"# {title}", "",
@@ -225,7 +248,10 @@ def render_e2e_report(summary: dict, rows: list[dict], title: str, notes: list[s
         if v["p50"] is not None:
             lines.append(f"| step: {step} | {v['p50']} | {v['p95']} |")
     cost = summary["cost"]
-    if cost["llm_seconds_mean"]:
+    if cost["llm_seconds_mean"] and provider != "ollama":
+        lines += ["", f"**Hosted LLM usage:** {cost['tokens_mean']} tokens, "
+                  f"{cost['llm_seconds_mean']} s per investigation; API charges depend on model and cache usage."]
+    elif cost["llm_seconds_mean"]:
         lines += ["", f"**Cost per LLM request (local):** {cost['tokens_mean']} tokens, {cost['llm_seconds_mean']} s of "
                   f"LLM compute ≈ {cost['wh_per_llm_request']} Wh at an assumed {ASSUMED_WATTS} W draw; no API bill."]
     else:

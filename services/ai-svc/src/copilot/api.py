@@ -59,14 +59,34 @@ def default_deps() -> PipelineDeps:
 
     s = get_settings()
     embed_client = OllamaClient(s.ollama_url, s.embed_timeout_s)
-    llm_client = OllamaClient(s.ollama_url, s.llm_timeout_s)
+    if s.llm_provider == "claude_code":
+        import shutil
+
+        from copilot.claude_code import ClaudeCodeLLM
+
+        llm = tool_llm = (ClaudeCodeLLM(s.llm_model, s.llm_timeout_s)
+                          if s.allow_hosted_llm and shutil.which("claude") else None)
+    elif s.llm_provider == "anthropic":
+        from copilot.anthropic import AnthropicLLM
+
+        if not s.allow_hosted_llm:
+            # Keep template mode usable. Never silently send industrial evidence off-host.
+            llm = tool_llm = None
+        elif not s.anthropic_api_key.get_secret_value() or not s.llm_model.startswith("claude-"):
+            llm = tool_llm = None
+        else:
+            llm = tool_llm = AnthropicLLM(s.anthropic_api_key.get_secret_value(), s.llm_model, s.llm_timeout_s)
+    else:
+        llm_client = OllamaClient(s.ollama_url, s.llm_timeout_s)
+        llm = OllamaLLM(llm_client, s.llm_model, s.llm_num_ctx)
+        tool_llm = OllamaToolLLM(llm_client, s.llm_model, s.agent_num_ctx)
     return PipelineDeps(
         datasvc=lambda principal, trace: DataServiceClient(s.data_svc_url, principal.token, trace),
         retriever=Retriever(s, OllamaEmbedder(embed_client, s.embed_model), optional_reranker(s.reranker_model)),
-        llm=OllamaLLM(llm_client, s.llm_model, s.llm_num_ctx),
+        llm=llm,
         signatures=load_signatures(),
         settings=s,
-        tool_llm=OllamaToolLLM(llm_client, s.llm_model, s.agent_num_ctx),
+        tool_llm=tool_llm,
     )
 
 
@@ -94,6 +114,16 @@ def check_dependencies() -> dict:
         checks["ollama"] = {"ok": True, "llm_model": s.llm_model in names, "embed_model": s.embed_model in names}
     except (httpx.HTTPError, ValueError) as exc:
         checks["ollama"] = {"ok": False, "error": type(exc).__name__}
+    if s.llm_provider == "claude_code":
+        import shutil
+
+        checks["llm"] = {"ok": bool(s.allow_hosted_llm and shutil.which("claude")),
+                         "provider": "claude_code", "probe": "configuration_only"}
+    elif s.llm_provider == "anthropic":
+        # Configuration readiness only. Do not spend tokens or transmit evidence in health checks.
+        checks["llm"] = {"ok": bool(s.allow_hosted_llm and s.anthropic_api_key.get_secret_value()
+                                   and s.llm_model.startswith("claude-")),
+                         "provider": "anthropic", "probe": "configuration_only"}
     return checks
 
 
@@ -104,7 +134,7 @@ def readiness(checks: dict) -> tuple[int, dict]:
     if not (checks["data_svc"]["ok"] and checks["knowledge_base"]["ok"]):
         return 503, {"status": "unavailable", "modes": [], "retrieval": None, "checks": checks}
     ollama = checks["ollama"]
-    llm_ok = bool(ollama["ok"] and ollama.get("llm_model"))
+    llm_ok = bool(checks["llm"]["ok"]) if "llm" in checks else bool(ollama["ok"] and ollama.get("llm_model"))
     embed_ok = bool(ollama["ok"] and ollama.get("embed_model"))
     return 200, {"status": "ready" if llm_ok and embed_ok else "degraded",
                  "modes": ["llm", "template", "agent"] if llm_ok else ["template"],
